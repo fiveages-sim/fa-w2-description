@@ -55,6 +55,18 @@ ocs2_arm_controller:
     # 想用满 K=15（≈2.4 Hz，仍在 3 Hz 谐振以下）就关护栏；代价是失去
     # 指令领先量守卫与抗 wind-up：
     # compliance_servo_guard_enable: false
+    # ── 自碰撞（逆解内的速度约束 + 兜底停机）──
+    # 距离 d 与梯度 ∂d/∂q 由同一套 collisionLinkPairs 在指令构型上算：
+    # ḋ = ∂d/∂q·q̇ ≥ −ξ(d) 直接进逆解，手臂会在求解阶段沿约束滑动。
+    compliance_collision_avoid_enable: true
+    compliance_collision_safe_distance: 0.02      # [m] 允许停住的最小间隙（≈ 2 cm）
+    compliance_collision_activate_distance: 0.06  # [m] 进入该距离就开始约束
+    compliance_collision_approach_vel: 0.02       # [m/s] 允许的最大接近速度
+    compliance_collision_check_hz: 50.0           # 距离/梯度刷新频率（粗筛后每拍约 3 对）
+    compliance_collision_max_pairs: 12.0          # 单次最多跑 FCL 的对数（按包围球下界取最近的）
+    compliance_collision_budget_us: 500.0         # 单次评估的 FCL 时间预算 [µs]；0 = 不限
+    # 兜底：距离仍低于 selfCollision.minimumDistance 时保持实测位置并转 HOLD。
+    compliance_collision_guard_enable: true
 
     # ── 力控轴: v = (F_err + I·leak)/D ──
     # 实测本工件 k≈285 N/m（fdisp 16.2 mm ↔ 4.6 N）→ τ = D/k。
@@ -165,6 +177,18 @@ ocs2_wbc_controller:
     compliance_servo_bandwidth_ratio: 0.25
     # 想用满 K=15 就关护栏（失去指令领先量守卫与抗 wind-up）：
     # compliance_servo_guard_enable: false
+    # ── 自碰撞（逆解内的速度约束 + 兜底停机）──
+    # 距离 d 与梯度 ∂d/∂q 由同一套 collisionLinkPairs 在指令构型上算：
+    # ḋ = ∂d/∂q·q̇ ≥ −ξ(d) 直接进逆解，手臂会在求解阶段沿约束滑动。
+    compliance_collision_avoid_enable: true
+    compliance_collision_safe_distance: 0.02      # [m] 允许停住的最小间隙（≈ 2 cm）
+    compliance_collision_activate_distance: 0.06  # [m] 进入该距离就开始约束
+    compliance_collision_approach_vel: 0.02       # [m/s] 允许的最大接近速度
+    compliance_collision_check_hz: 50.0           # 距离/梯度刷新频率（粗筛后每拍约 3 对）
+    compliance_collision_max_pairs: 12.0          # 单次最多跑 FCL 的对数（按包围球下界取最近的）
+    compliance_collision_budget_us: 500.0         # 单次评估的 FCL 时间预算 [µs]；0 = 不限
+    # 兜底：距离仍低于 selfCollision.minimumDistance 时保持实测位置并转 HOLD。
+    compliance_collision_guard_enable: true
 
     # ── 力控轴: v = (F_err + I·leak)/D ──
     # D 越小越快：ω≈k_env/D。实测本工件 k≈285 N/m → D=10611 时 τ≈37 s。
@@ -292,6 +316,18 @@ ocs2_arm_controller:
     # 想用满 K=15（≈2.4 Hz，仍在 3 Hz 谐振以下）就关护栏；代价是失去
     # 指令领先量守卫与抗 wind-up：
     # compliance_servo_guard_enable: false
+    # ── 自碰撞（逆解内的速度约束 + 兜底停机）──
+    # 距离 d 与梯度 ∂d/∂q 由同一套 collisionLinkPairs 在指令构型上算：
+    # ḋ = ∂d/∂q·q̇ ≥ −ξ(d) 直接进逆解，手臂会在求解阶段沿约束滑动。
+    compliance_collision_avoid_enable: true
+    compliance_collision_safe_distance: 0.02      # [m] 允许停住的最小间隙（≈ 2 cm）
+    compliance_collision_activate_distance: 0.06  # [m] 进入该距离就开始约束
+    compliance_collision_approach_vel: 0.02       # [m/s] 允许的最大接近速度
+    compliance_collision_check_hz: 50.0           # 距离/梯度刷新频率（粗筛后每拍约 3 对）
+    compliance_collision_max_pairs: 12.0          # 单次最多跑 FCL 的对数（按包围球下界取最近的）
+    compliance_collision_budget_us: 500.0         # 单次评估的 FCL 时间预算 [µs]；0 = 不限
+    # 兜底：距离仍低于 selfCollision.minimumDistance 时保持实测位置并转 HOLD。
+    compliance_collision_guard_enable: true
 
     # ── 力控轴: v = (F_err + I·leak)/D ──
     # 实测本工件 k≈285 N/m（fdisp 16.2 mm ↔ 4.6 N）→ τ = D/k。
@@ -402,6 +438,18 @@ ocs2_wbc_controller:
     compliance_servo_bandwidth_ratio: 0.25
     # 想用满 K=15 就关护栏（失去指令领先量守卫与抗 wind-up）：
     # compliance_servo_guard_enable: false
+    # ── 自碰撞（逆解内的速度约束 + 兜底停机）──
+    # 距离 d 与梯度 ∂d/∂q 由同一套 collisionLinkPairs 在指令构型上算：
+    # ḋ = ∂d/∂q·q̇ ≥ −ξ(d) 直接进逆解，手臂会在求解阶段沿约束滑动。
+    compliance_collision_avoid_enable: true
+    compliance_collision_safe_distance: 0.02      # [m] 允许停住的最小间隙（≈ 2 cm）
+    compliance_collision_activate_distance: 0.06  # [m] 进入该距离就开始约束
+    compliance_collision_approach_vel: 0.02       # [m/s] 允许的最大接近速度
+    compliance_collision_check_hz: 50.0           # 距离/梯度刷新频率（粗筛后每拍约 3 对）
+    compliance_collision_max_pairs: 12.0          # 单次最多跑 FCL 的对数（按包围球下界取最近的）
+    compliance_collision_budget_us: 500.0         # 单次评估的 FCL 时间预算 [µs]；0 = 不限
+    # 兜底：距离仍低于 selfCollision.minimumDistance 时保持实测位置并转 HOLD。
+    compliance_collision_guard_enable: true
 
     # ── 力控轴: v = (F_err + I·leak)/D ──
     # D 越小越快：ω≈k_env/D。实测本工件 k≈285 N/m → D=10611 时 τ≈37 s。
