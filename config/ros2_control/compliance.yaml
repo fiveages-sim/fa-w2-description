@@ -41,10 +41,13 @@ ocs2_arm_controller:
     #   ↑ 变柔（等效增益 K/(1+D)），拖动/接触时振荡就加大；一般 0~2
     compliance_hybrid_pos_ki: 0.0        # 位置积分 [1/s]；一般 0，留位误差时 0.2~0.5
     compliance_hybrid_pos_ki_max: 0.02   # 积分上限 [m]；0.01~0.05
-    # 位控轴速度阻尼（随速度渐隐）：v -= B·fade·J·q̇_prev。0 → 0.15。
+    # 位控轴速度阻尼（随速度渐隐）：v -= B·fade·J·q̇_prev。0 → 0.25。
     # 擦表面时目标姿态每周期都在被偏置，旋转轴会在 0 附近反复过零；加阻尼后
     # 过零更干脆，末端不再「一顿一顿」。低速接近目标时线性淡出，不影响终段收敛。
-    compliance_hybrid_pos_vel_damping: 0.15
+    # 0.15 → 0.25：给 ~10 Hz 的手腕/工具模态留阻尼裕度（实测连续过弯工况 Fz
+    # 峰峰值 2.4 → 1.3 N）。代价是沿路径稳态滞后 ∝ 该系数，所以走弯精度要靠
+    # 下面的 compliance_hybrid_qp_lambda 一起补回来。
+    compliance_hybrid_pos_vel_damping: 0.25
 
     # ── 位置环外环速率上限（真正决定「位控轴跟得快不快」）──
     # 生效增益 K_eff = min(K/(1+D), 2π·bandwidth_hz·bandwidth_ratio, 0.5/(delay+滤波延迟))
@@ -83,7 +86,10 @@ ocs2_arm_controller:
     compliance_hybrid_force_ki_max: 0.5      # 积分上限 [N]；= Δx_allow·k，绝对不能是 5
     compliance_hybrid_force_ki_leak: 1.0     # 积分泄漏 [1/s]；↑ 抗拖拽 wind-up，推荐 0.5~1.5
     compliance_hybrid_force_deadband: 0.05   # 力误差死区 = 稳态误差下限；要求 0.05 N 精度就必须 ≤ 0.05
-    compliance_force_vel_lpf_alpha: 0.15     # 导纳输出低通；减速/停止/反向旁路旧速度，降低滤波刹车滞后
+    # 导纳输出低通；减速/停止/反向旁路旧速度，降低滤波刹车滞后。
+    # 0.15 → 0.05：α=0.15 在 500 Hz 环路上截止 ≈11.9 Hz，正好落在腕/工具 10 Hz
+    # 模态上形成正反馈（α=0.05 截止 ≈4.0 Hz）。实测 10 Hz 力分量 1.40 → 0.13 N。
+    compliance_force_vel_lpf_alpha: 0.05
 
     # ── 接触门控 / 软着陆（力控轴自己走去接触时用）──
     # 未接触时 f_err 恒等于 F_des，积分会以 ki·f_eff 一路充到 ki_max（ki=1、
@@ -111,9 +117,11 @@ ocs2_arm_controller:
     # DLS 不处理速度盒，只留作对照/调试。全身模式若把腰部放进联合 QP，本项被忽略。
     compliance_hybrid_inverse_method: QP
     compliance_hybrid_dls_lambda: 0.05         # 仅 DLS 用；↑ 奇异附近更稳、跟踪变差，推荐 0.02~0.1
-    # QP 任务增益 = σ²/(σ²+λ²)：λ=0.1 时 σ=0.5→96%，与 DLS(λ=0.05) 基本相当；
-    # 取 1.0 会把健康方向压到 ~20%，表现为跟踪发软/跟不上。推荐 0.05~0.2。
-    compliance_hybrid_qp_lambda: 0.1
+    # QP 任务增益 = σ²/(σ²+λ²)。取 1.0 会把健康方向压到 ~20%，表现为跟踪发软/
+    # 跟不上。0.1 → 0.02：λ=0.1 在 σmin≈0.10 的弱方向上仍砍掉 50% 速度，轨迹被
+    # "拉弯"；实测走弯偏差 7.48 → 0.95 mm、滞后 7.0 → 3.1 mm、速度残差
+    # 0.041 → 0.004 m/s。再小会让弱方向的高频速度噪声进来，不建议 < 0.02。
+    compliance_hybrid_qp_lambda: 0.02
     compliance_path_corner_dwell: 0.1     # blend_radius=0 时每个顶点的停留时间 [s]；0=关闭
     compliance_path_jerk: 2.0             # blend_radius=0 时每段 doubleS jerk [m/s³]；0=梯形
 
@@ -170,7 +178,9 @@ ocs2_wbc_controller:
     #   ↑ 变柔（等效增益 K/(1+D)），拖动/接触时振荡就加大；一般 0~2
     compliance_hybrid_pos_ki: 0.0        # 位置积分 [1/s]；一般 0，留位误差时 0.2~0.5
     compliance_hybrid_pos_ki_max: 0.02   # 积分上限 [m]；0.01~0.05
-    compliance_hybrid_pos_vel_damping: 0.15   # 位控轴速度阻尼；0 → 0.15，压旋转轴过零抖动
+    # 位控轴速度阻尼；0 → 0.25，压旋转轴过零抖动，并给 ~10 Hz 手腕/工具模态留
+    # 阻尼裕度（实测连续过弯 Fz 峰峰值 2.4 → 1.3 N）。与分体段保持同一组值。
+    compliance_hybrid_pos_vel_damping: 0.25
 
     # ── 位置环外环速率上限（真正决定「位控轴跟得快不快」）──
     # K_eff = min(K/(1+D), 2π·bandwidth_hz·bandwidth_ratio, 0.5/(delay+滤波延迟))
@@ -204,7 +214,10 @@ ocs2_wbc_controller:
     compliance_hybrid_force_ki_max: 0.5      # 积分上限 [N] → 摆幅 ≈1.8 mm
     compliance_hybrid_force_ki_leak: 1.0     # 积分泄漏 [1/s]；↑ 抗拖拽 wind-up，推荐 0.5~1.5
     compliance_hybrid_force_deadband: 0.05   # 力误差死区 = 稳态误差下限；要求 0.05 N 精度就必须 ≤ 0.05
-    compliance_force_vel_lpf_alpha: 0.15     # 导纳输出低通；减速/停止/反向旁路旧速度，降低滤波刹车滞后
+    # 导纳输出低通；减速/停止/反向旁路旧速度，降低滤波刹车滞后。
+    # 0.15 → 0.05：α=0.15 截止 ≈11.9 Hz，正落在腕/工具 10 Hz 模态上形成正反馈；
+    # 实测 10 Hz 力分量 1.40 → 0.13 N。与分体段保持同一组值。
+    compliance_force_vel_lpf_alpha: 0.05
     compliance_hybrid_force_contact_eps: 1.5      # 接触门控阈值 [N]/[Nm]；≤0 关闭（说明见分体段）
 
     # ── 曲面贴合外环（力矩 → 目标姿态偏置，由位控轴跟踪；两段同一组值）──
@@ -231,9 +244,14 @@ ocs2_wbc_controller:
     # 联合 QP 的 λ 同时是腰部的正则基准（腰列 = λ × compliance_qp_waist_weight）。
     # 任务增益 = σ²/(σ²+λ²)。实测 λ=1.0 时弱方向 σ=0.084 → σ²=0.007，正则项比
     # 信号大 140 倍，QP 宁可不动也不追 v：指令 199 mm/s 只出 12 mm/s，路径回放
-    # 直接判"跟不上"。λ=0.1 时同一轨迹跑通（σ=0.5 → 96%）。改了这里必须同步把
-    # compliance_qp_waist_weight 乘以相同倍数，否则腰部绕组会跟着变软。
-    compliance_hybrid_qp_lambda: 0.1
+    # 直接判"跟不上"。λ=0.1 时同一轨迹跑通（σ=0.5 → 96%）。
+    # 0.1 → 0.02：去掉弱方向（σmin≈0.10）残留的 50% 速度衰减，实测走弯偏差
+    # 7.48 → 0.95 mm、滞后 7.0 → 3.1 mm、残差 0.041 → 0.004 m/s。
+    # ⚠️ 腰部正则 = λ × compliance_qp_waist_weight：当前 0.02×20 = 0.4，原
+    #    0.1×10 = 1.0。改 λ 时若要保持腰部**绝对**阻尼不变，weight 要按相同
+    #    倍数反向调整；本组值有意让腰部**相对**手臂更保守（倍数 20 vs 10），
+    #    原因见下面 weight 的实测数据。
+    compliance_hybrid_qp_lambda: 0.02
     compliance_path_corner_dwell: 0.1     # blend_radius=0 时每个顶点的停留时间 [s]；0=关闭
     compliance_path_jerk: 2.0             # blend_radius=0 时每段 doubleS jerk [m/s³]；0=梯形
 
@@ -255,7 +273,10 @@ ocs2_wbc_controller:
     # qp     = 腰部与双臂进同一个 QP（变量 [腰, 左7, 右7]），按任务/权重自动分配
     # manual = 跟 /compliance_waist_target 绝对角；follow_target = 腰跟随目标方位（旧策略）
     compliance_waist_mode: qp
-    compliance_qp_waist_weight: 10.0       # qp 模式：腰部正则相对手臂的倍数；<1 更愿意用腰，>1 更保守
+    # qp 模式：腰部正则相对手臂的倍数；<1 更愿意用腰，>1 更保守。
+    # 10 → 20：腰部本应只是"兜底"，10 时抢着手臂干活。实测腰部摆幅
+    # 4.14° → 0.79°、P1→P2 偏移 2.74 → 1.35 mm、Fz 峰峰值 0.73 → 0.65 N。
+    compliance_qp_waist_weight: 20.0
     compliance_waist_soft_limit: 1.047     # [rad] ≈60°，与 URDF 限位取交集（只能收紧）；↑ 范围更大但手臂远离舒适区，推荐 0.5~1.05
     compliance_waist_rate: 0.12            # [rad/s] qp 模式的速度盒上限，与 URDF 速度限位取小；推荐 0.08~0.15
     compliance_waist_gain: 0.5             # [1/s] 方位残差 → 角速率；仅 manual/follow_target 使用
