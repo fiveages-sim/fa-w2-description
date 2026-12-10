@@ -36,22 +36,23 @@ ocs2_arm_controller:
     # ── 位控轴: v = K/(1+D)·Δx + I ──
     compliance_hybrid_pos_stiffness: [15.0, 15.0, 15.0, 10.0, 10.0, 10.0]  # K [1/s]
     #   ↑ 跟踪更快，但 >20（约 3 Hz）会进入位置环谐振区而振荡；旋转轴一般取平移的 0.6~0.7 倍。推荐 15 / 10
-    #   ⚠️ 上面写的 K 并不等于真正生效的增益，见下方「位置环外环速率上限」。
-    compliance_hybrid_pos_damping:   [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]        # D
-    #   ↑ 变柔（等效增益 K/(1+D)），拖动/接触时振荡就加大；一般 0~2
-    compliance_hybrid_pos_ki: 0.0        # 位置积分 [1/s]；一般 0，留位误差时 0.2~0.5
-    compliance_hybrid_pos_ki_max: 0.02   # 积分上限 [m]；0.01~0.05
-    # 位控轴速度阻尼（随速度渐隐）：v -= B·fade·J·q̇_prev。0 → 0.25。
+    #   ⚠️ 这个 K ≠ 真正生效的增益：被下面「位置环外环速率上限」砍到 4.71（本段）。
+    #     所以在 4.71~20 之间改它不会有任何手感变化。
+    # 另三个位控轴参数取代码默认值且在本配置下失效（D=0、ki=0），已删：
+    #   compliance_hybrid_pos_damping / _pos_ki / _pos_ki_max（含义见 StateCompliance.h）
+    # 位控轴速度阻尼（随速度渐隐）：v -= B·fade·J·q̇_prev。0 → 0.15。
     # 擦表面时目标姿态每周期都在被偏置，旋转轴会在 0 附近反复过零；加阻尼后
     # 过零更干脆，末端不再「一顿一顿」。低速接近目标时线性淡出，不影响终段收敛。
-    # 0.15 → 0.25：给 ~10 Hz 的手腕/工具模态留阻尼裕度（实测连续过弯工况 Fz
-    # 峰峰值 2.4 → 1.3 N）。代价是沿路径稳态滞后 ∝ 该系数，所以走弯精度要靠
-    # 下面的 compliance_hybrid_qp_lambda 一起补回来。
+    # 0.25：手腕/工具 ~10 Hz 模态的阻尼裕度。实测在连续过弯（blend>0）工况下，
+    # 0.15 时 Fz 峰峰值 2.4 N、10 Hz 带 1.4 N；0.25 时 1.3 N / 0.11 N，
+    # 滞后只从 2.7 mm 变 3.3 mm。
     compliance_hybrid_pos_vel_damping: 0.25
 
     # ── 位置环外环速率上限（真正决定「位控轴跟得快不快」）──
     # 生效增益 K_eff = min(K/(1+D), 2π·bandwidth_hz·bandwidth_ratio, 0.5/(delay+滤波延迟))
-    #   当前 = min(15, 2π×3×0.25 = 4.71, 0.5/0.071 = 7.0) = 4.71 [1/s]（τ≈212 ms）
+    #   本段 = min(15, 2π×3×0.25 = 4.71, 0.5/0.0646 = 7.74) = 4.71 [1/s]（τ≈212 ms）
+    #   （本段没写 compliance_servo_bandwidth_hz，用头文件默认 3.0 Hz；
+    #     全身段的 yaml 里写了 5.0 Hz，那里 K_eff = min(15, 7.85, 7.74) = 7.74）
     # 也就是 K=15 被护栏砍到约 1/3；只改 pos_stiffness 不会有任何手感变化。
     # ratio 启动校验上限 0.25（>0.25 会被拒绝）。
     compliance_servo_bandwidth_ratio: 0.25
@@ -77,6 +78,10 @@ ocs2_arm_controller:
     # 取 D≈300 → ω≈0.95 rad/s（τ≈1 s）；但不把 stiffness_bound 降到 1000 的话，
     # D 下限 bound/4.712 会把它顶回去。⚠️ 换硬表面（k>5e3）必须抬回去。
     compliance_hybrid_force_damping: [300.0, 300.0, 300.0, 40.0, 40.0, 40.0]  # D
+    # 力控轴速度阻尼 B：v -= B·fade·J·q̇。与位控轴 pos_vel_damping 同一思路，
+    # 给力控方向补 8~10 Hz 手腕/工具模态阻尼。fade 在 |v| < force_vmax/3 时线性
+    # 淡出，低速力响应基本不变；0=关闭。建议 0.3~0.8，先 0.5。
+    compliance_hybrid_force_vel_damping: 0.5
     compliance_servo_stiffness_bound: [1000.0, 1000.0, 1000.0, 100.0, 100.0, 100.0]  # 接触刚度上界 → D 下限
     #   ↑ 对力更硬（环路增益低、抗振强），↓ 更顺从；线性推荐 3000(软)/8000(中)/15000(硬)，旋转建议取线性的 1/100
     # 积分：ki_max/D = 5/300 = 16 mm/s 的推力，k=285 时相当于 17 mm 行程 → 充能→过冲→倒推，
@@ -86,10 +91,7 @@ ocs2_arm_controller:
     compliance_hybrid_force_ki_max: 0.5      # 积分上限 [N]；= Δx_allow·k，绝对不能是 5
     compliance_hybrid_force_ki_leak: 1.0     # 积分泄漏 [1/s]；↑ 抗拖拽 wind-up，推荐 0.5~1.5
     compliance_hybrid_force_deadband: 0.05   # 力误差死区 = 稳态误差下限；要求 0.05 N 精度就必须 ≤ 0.05
-    # 导纳输出低通；减速/停止/反向旁路旧速度，降低滤波刹车滞后。
-    # 0.15 → 0.05：α=0.15 在 500 Hz 环路上截止 ≈11.9 Hz，正好落在腕/工具 10 Hz
-    # 模态上形成正反馈（α=0.05 截止 ≈4.0 Hz）。实测 10 Hz 力分量 1.40 → 0.13 N。
-    compliance_force_vel_lpf_alpha: 0.05
+    compliance_force_vel_lpf_alpha: 0.15     # 导纳输出低通；减速/停止/反向旁路旧速度，降低滤波刹车滞后
 
     # ── 接触门控 / 软着陆（力控轴自己走去接触时用）──
     # 未接触时 f_err 恒等于 F_des，积分会以 ki·f_eff 一路充到 ki_max（ki=1、
@@ -116,11 +118,12 @@ ocs2_arm_controller:
     # 6/7 轴耦合）直接在求解里，贴限位时末端方向不会被事后截断拉偏。
     # DLS 不处理速度盒，只留作对照/调试。全身模式若把腰部放进联合 QP，本项被忽略。
     compliance_hybrid_inverse_method: QP
-    compliance_hybrid_dls_lambda: 0.05         # 仅 DLS 用；↑ 奇异附近更稳、跟踪变差，推荐 0.02~0.1
-    # QP 任务增益 = σ²/(σ²+λ²)。取 1.0 会把健康方向压到 ~20%，表现为跟踪发软/
-    # 跟不上。0.1 → 0.02：λ=0.1 在 σmin≈0.10 的弱方向上仍砍掉 50% 速度，轨迹被
-    # "拉弯"；实测走弯偏差 7.48 → 0.95 mm、滞后 7.0 → 3.1 mm、速度残差
-    # 0.041 → 0.004 m/s。再小会让弱方向的高频速度噪声进来，不建议 < 0.02。
+    # compliance_hybrid_dls_lambda 已删：本段固定 QP，DLS 分支不可达；值也等于默认 0.05。
+    # QP 任务增益 = σ²/(σ²+λ²)。本臂最弱奇异值 σmin≈0.10，λ=0.1 时该方向只剩 50%，
+    # 速度方向被拧弯——实测 4 段直线轨迹最大横向偏差 6.8 mm、沿程滞后 6.9 mm、
+    # 逆解残差 0.041 m/s（指令 0.11 只实现 0.085，vach/v=0.85）。
+    # λ=0.02 → 偏差 0.95 mm、滞后 3.1 mm、残差 0.004 m/s（vach/v=0.98）。
+    # 取 1.0 会把健康方向也压到 ~20%，表现为跟踪发软/跟不上。推荐 0.02~0.05。
     compliance_hybrid_qp_lambda: 0.02
     compliance_path_corner_dwell: 0.1     # blend_radius=0 时每个顶点的停留时间 [s]；0=关闭
     compliance_path_jerk: 2.0             # blend_radius=0 时每段 doubleS jerk [m/s³]；0=梯形
@@ -149,9 +152,9 @@ ocs2_arm_controller:
     compliance_align_release: 0.5             # 失接触回中速率 1.0 → 0.5，回中不再弹一下
     # 腰部柔顺只在全身控制器里启用，见下半段
 
-# 全身模式（含腰部 body_joint4）：
-# 腰部一旦进入联合 QP，整个求解固定为 QP：变量 [q̇_waist, q̇_left×7, q̇_right×7]，
-# 每个轴的位置/速度限位都在盒约束里（见 compliance_waist_mode）。
+# 全身模式（含腰部 body_joint1..4）：
+# 腰部进入联合 QP 时，整个求解固定为 QP：变量 [q̇_body×N | q̇_left×7 | q̇_right×7]，
+# qp_gated 下 N 在 0~4 之间按门控切换；每个轴的位置/速度限位都在盒约束里。
 ocs2_wbc_controller:
   ros__parameters:
 
@@ -173,18 +176,15 @@ ocs2_wbc_controller:
     # ── 位控轴: v = K/(1+D)·Δx + I ──
     compliance_hybrid_pos_stiffness: [15.0, 15.0, 15.0, 10.0, 10.0, 10.0]  # K [1/s]
     #   ↑ 跟踪更快，但 >20（约 3 Hz）会进入位置环谐振区而振荡；旋转轴一般取平移的 0.6~0.7 倍。推荐 15 / 10
-    #   ⚠️ 上面写的 K 并不等于真正生效的增益，见下方「位置环外环速率上限」。
-    compliance_hybrid_pos_damping:   [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]        # D
-    #   ↑ 变柔（等效增益 K/(1+D)），拖动/接触时振荡就加大；一般 0~2
-    compliance_hybrid_pos_ki: 0.0        # 位置积分 [1/s]；一般 0，留位误差时 0.2~0.5
-    compliance_hybrid_pos_ki_max: 0.02   # 积分上限 [m]；0.01~0.05
-    # 位控轴速度阻尼；0 → 0.25，压旋转轴过零抖动，并给 ~10 Hz 手腕/工具模态留
-    # 阻尼裕度（实测连续过弯 Fz 峰峰值 2.4 → 1.3 N）。与分体段保持同一组值。
-    compliance_hybrid_pos_vel_damping: 0.25
+    #   ⚠️ 这个 K ≠ 真正生效的增益：本段 bandwidth_hz=5.0，被砍到 7.74。
+    #     所以在 7.74~20 之间改它不会有任何手感变化。
+    # compliance_hybrid_pos_damping / _pos_ki / _pos_ki_max 同分体段：取默认值且失效，已删。
+    compliance_hybrid_pos_vel_damping: 0.25   # 位控轴速度阻尼；0 → 0.15，压旋转轴过零抖动；0.25 同时给 10 Hz 手腕模态留阻尼裕度
 
     # ── 位置环外环速率上限（真正决定「位控轴跟得快不快」）──
     # K_eff = min(K/(1+D), 2π·bandwidth_hz·bandwidth_ratio, 0.5/(delay+滤波延迟))
-    #   当前 = min(15, 2π×3×0.25 = 4.71, 0.5/0.071 = 7.0) = 4.71 [1/s]（τ≈212 ms）
+    #   本段 = min(15, 2π×5×0.25 = 7.85, 0.5/0.0646 = 7.74) = 7.74 [1/s]（τ≈129 ms）
+    #   ↑ 比分体段的 4.71 快 1.64 倍：本段显式给了 bandwidth_hz = 5.0
     # 只改 pos_stiffness 不会改变手感；ratio 上限 0.25（>0.25 启动校验拒绝）。
     compliance_servo_bandwidth_ratio: 0.25
     # 想用满 K=15 就关护栏（失去指令领先量守卫与抗 wind-up）：
@@ -207,6 +207,10 @@ ocs2_wbc_controller:
     # 取 D=300（ω≈0.95 rad/s），并同步把 stiffness_bound 降到 1000 解除 D 下限（否则被顶回 10611）。
     # ⚠️ 这套只适合当前软接触；换硬表面（k>5e3）前把 bound/D 抬回去。
     compliance_hybrid_force_damping: [300.0, 300.0, 300.0, 40.0, 40.0, 40.0]  # D
+    # 力控轴速度阻尼 B：v -= B·fade·J·q̇。与位控轴 pos_vel_damping 同一思路，
+    # 给力控方向补 8~10 Hz 手腕/工具模态阻尼。fade 在 |v| < force_vmax/3 时线性
+    # 淡出，低速力响应基本不变；0=关闭。建议 0.3~0.8，先 0.5。
+    compliance_hybrid_force_vel_damping: 0.5
     compliance_servo_stiffness_bound: [1000.0, 1000.0, 1000.0, 100.0, 100.0, 100.0]  # 接触刚度上界 → D 下限
     #   ↑ 对力更硬（环路增益低、抗振强），↓ 更顺从；线性推荐 3000(软)/8000(中)/15000(硬)，旋转建议取线性的 1/100
     # 积分限幅必须 = Δx_allow·k：ki_max 5 N 在 k=285 时是 17 mm 行程 → 积分极限环。
@@ -214,10 +218,7 @@ ocs2_wbc_controller:
     compliance_hybrid_force_ki_max: 0.5      # 积分上限 [N] → 摆幅 ≈1.8 mm
     compliance_hybrid_force_ki_leak: 1.0     # 积分泄漏 [1/s]；↑ 抗拖拽 wind-up，推荐 0.5~1.5
     compliance_hybrid_force_deadband: 0.05   # 力误差死区 = 稳态误差下限；要求 0.05 N 精度就必须 ≤ 0.05
-    # 导纳输出低通；减速/停止/反向旁路旧速度，降低滤波刹车滞后。
-    # 0.15 → 0.05：α=0.15 截止 ≈11.9 Hz，正落在腕/工具 10 Hz 模态上形成正反馈；
-    # 实测 10 Hz 力分量 1.40 → 0.13 N。与分体段保持同一组值。
-    compliance_force_vel_lpf_alpha: 0.05
+    compliance_force_vel_lpf_alpha: 0.15     # 导纳输出低通；减速/停止/反向旁路旧速度，降低滤波刹车滞后
     compliance_hybrid_force_contact_eps: 1.5      # 接触门控阈值 [N]/[Nm]；≤0 关闭（说明见分体段）
 
     # ── 曲面贴合外环（力矩 → 目标姿态偏置，由位控轴跟踪；两段同一组值）──
@@ -240,17 +241,15 @@ ocs2_wbc_controller:
     # ── 逆解 v_des → qdot ──
     # 腰部进联合 QP 时本项被忽略（固定 QP），见 compliance_waist_mode。
     compliance_hybrid_inverse_method: QP
-    compliance_hybrid_dls_lambda: 0.05         # 仅单臂 DLS 用；推荐 0.02~0.1
+    # compliance_hybrid_dls_lambda 已删（同分体段：只对 DLS 生效，本段固定 QP；值也是默认 0.05）
     # 联合 QP 的 λ 同时是腰部的正则基准（腰列 = λ × compliance_qp_waist_weight）。
     # 任务增益 = σ²/(σ²+λ²)。实测 λ=1.0 时弱方向 σ=0.084 → σ²=0.007，正则项比
     # 信号大 140 倍，QP 宁可不动也不追 v：指令 199 mm/s 只出 12 mm/s，路径回放
-    # 直接判"跟不上"。λ=0.1 时同一轨迹跑通（σ=0.5 → 96%）。
-    # 0.1 → 0.02：去掉弱方向（σmin≈0.10）残留的 50% 速度衰减，实测走弯偏差
-    # 7.48 → 0.95 mm、滞后 7.0 → 3.1 mm、残差 0.041 → 0.004 m/s。
-    # ⚠️ 腰部正则 = λ × compliance_qp_waist_weight：当前 0.02×20 = 0.4，原
-    #    0.1×10 = 1.0。改 λ 时若要保持腰部**绝对**阻尼不变，weight 要按相同
-    #    倍数反向调整；本组值有意让腰部**相对**手臂更保守（倍数 20 vs 10），
-    #    原因见下面 weight 的实测数据。
+    # 直接判"跟不上"。λ=0.1 同一轨迹能跑通，但 σmin≈0.10 的方向只剩 50%，末端轨迹
+    # 被拧成弧线：四段直线最大横向偏差 6.8 mm、滞后 6.9 mm、残差 0.041 m/s。
+    # λ=0.02 → 偏差 0.95 mm、滞后 3.1 mm、残差 0.004 m/s；0.15 m/s 下仍 ≤1 mm。
+    # 注意：腰列正则 = λ × qp_waist_weight，λ 降 5 倍腰部会跟着变软；若腰部变得比
+    # 之前活跃/漂移，把 compliance_qp_waist_weight 由 10 提到 50 补回原强度。
     compliance_hybrid_qp_lambda: 0.02
     compliance_path_corner_dwell: 0.1     # blend_radius=0 时每个顶点的停留时间 [s]；0=关闭
     compliance_path_jerk: 2.0             # blend_radius=0 时每段 doubleS jerk [m/s³]；0=梯形
@@ -267,20 +266,93 @@ ocs2_wbc_controller:
     compliance_teleop_enable: true          # 是否接受 /left_target、/right_target
     compliance_gravity_frame: world          # 重力补偿参考系
 
-    # ── 腰部 body_joint4（yaw，全身模型含腰部，直接写关节指令）──
+    # ── 腰部 body_joint1..4（全身模式，直接写关节指令）──
+    # body_joint1-3：三连杆升降/俯仰（l1=0.322, l2=0.355）；body_joint4：yaw。
     compliance_waist_enable: true
     compliance_waist_joint: body_joint4
-    # qp     = 腰部与双臂进同一个 QP（变量 [腰, 左7, 右7]），按任务/权重自动分配
-    # manual = 跟 /compliance_waist_target 绝对角；follow_target = 腰跟随目标方位（旧策略）
-    compliance_waist_mode: qp
-    # qp 模式：腰部正则相对手臂的倍数；<1 更愿意用腰，>1 更保守。
-    # 10 → 20：腰部本应只是"兜底"，10 时抢着手臂干活。实测腰部摆幅
-    # 4.14° → 0.79°、P1→P2 偏移 2.74 → 1.35 mm、Fz 峰峰值 0.73 → 0.65 N。
+    # qp_gated      = 按需把 body_joint1..4 放进联合 QP：手臂条件数 > cond_max、
+    #                 关节接近限位（< gate_joint_margin）或肩-腕伸展比 > gate_reach_ratio
+    #                 时才 ENGAGE；条件恢复后滞回 RELEASE，平时只保持当前指令。
+    #                 门控关闭时 yaw 仍按 follow_target 逻辑跟随目标方位，1-3 保持。
+    # qp_always     = 所有腰关节常驻联合 QP（旧 "qp" 的别名），靠权重压住。
+    # follow_target = 只让 yaw 跟随目标方位；body_joint1-3 保持不动。
+    # manual        = yaw 跟 /compliance_waist_target 绝对角；1-3 保持。
+    # off           = 所有腰关节保持当前指令，不主动运动。
+    # 前端 ComplianceForcePanel 的「腰部模式」下拉框：自由 = qp_always，被动 = qp_gated。
+    compliance_waist_mode: qp_gated
+    # 联合 QP 追踪哪只手的 target（面板「联合 QP」下拉框，仅全身模式）：
+    #   both      = 腰部 + 双臂任务行一次求解（默认，腰同时服务两只手）；
+    #   left/right= 只把该侧手臂放进 QP，另一侧不参与求解、关节指令冻结。
+    # ⚠ 冻结的是关节：腰部运动仍会带着那条手臂整体平移，那侧的力控也停止调节
+    #   （接触力只能靠环境自己稳）。单臂调试/单侧接触时用，双臂协作保持 both。
+    compliance_joint_solve_arms: both
+    # yaw 正则相对手臂的倍数；<1 更愿意用腰，>1 更保守。
+    # 实测（0.05 m/s / accel 0.3 / λ=0.02，930 mm 闭合四边形）：
+    #   w=10 → 腰摆 4.14°，末端被腰搬 44.5 mm，手臂补偿不完美 → 路径偏 2.74 mm
+    #   w=20 → 腰摆 0.79°，P1→P2 偏 1.35 mm，Fz 峰峰最小 0.65 N   ← yaw 推荐
+    #   w=50 → 腰摆 0.15°（等于冻结），P1→P2 偏 1.08 mm，但失去兜底能力
     compliance_qp_waist_weight: 20.0
-    compliance_waist_soft_limit: 1.047     # [rad] ≈60°，与 URDF 限位取交集（只能收紧）；↑ 范围更大但手臂远离舒适区，推荐 0.5~1.05
-    compliance_waist_rate: 0.12            # [rad/s] qp 模式的速度盒上限，与 URDF 速度限位取小；推荐 0.08~0.15
-    compliance_waist_gain: 0.5             # [1/s] 方位残差 → 角速率；仅 manual/follow_target 使用
-    compliance_waist_deadband: 0.005       # [rad]；仅 manual/follow_target 使用
-    compliance_waist_comfort: 0.35         # [rad]；仅 follow_target 使用（qp 模式由 QP 自己决定分配）
-    compliance_waist_cond_max: 12.0        # 手臂条件数门槛；仅 follow_target 使用，<=0 关闭
-    compliance_waist_filter_tau: 0.2       # [s] 方位残差低通；仅 follow_target 使用
+    # body_joint1-3 的正则倍数。实测（w2 mock，home_1，10 cm Z-/Y+，yaw=20、lift_rate=0.08）：
+    #   w=5  → Z- 99.6 mm / 0.14 mm，腰1-3 行程 7.05°，峰值 3.1°/s（最佳综合）
+    #   w=10 → Z- 98.1 mm / 0.81 mm，行程 7.95°，峰值 4.7°/s
+    #   w=15 → Z- 95.9 mm / 1.68 mm（仍 PASS，但余量小）
+    #   w=20 → Z- 93.3 mm / 2.46 mm FAIL；w=50 → 80.9 mm / 3.85 mm FAIL
+    # 结论：10 cm 伸展工况下提高权重并不能减小腰行程，反而恶化跟踪；推荐 5。
+    # 5 cm 六方向：lift=5 与 lift=10 全 PASS，最大横向分别 0.12 / 0.18 mm。
+    compliance_qp_waist_lift_weight: 5.0
+    compliance_waist_soft_limit: 1.047     # [rad] yaw ≈60°，与 URDF 取交集（只能收紧）
+    compliance_waist_rate: 0.12            # [rad/s] yaw 速度盒，与 URDF 取小；推荐 0.08~0.15
+    # body_joint1-3：URDF 限位内缩 margin，速度盒上限 0.04 rad/s（与 URDF 取小）。
+    # 实测（lift=5，10 cm Z-；5 cm 六方向均 PASS）：
+    #   30 mm/s: 0.03 → 99.2/0.30 mm, 峰值 1.81°/s；0.04 → 99.5/0.19 mm, 2.34°/s；
+    #            0.05 → 99.6/0.14 mm, 2.88°/s
+    #   50 mm/s: 0.03 → 98.4/0.65 mm, 峰值 1.88°/s；0.04 → 99.3/0.25 mm, 2.38°/s；
+    #            0.05 → 99.6/0.22 mm, 3.16°/s
+    # 50 mm/s 下 0.04 是拐点：0.05 只多 0.3 mm 到达但峰值高 33%；0.03 明显掉跟踪。
+    # 推荐 0.04（兼容 30~50 mm/s）；仅 30 mm/s 且想更慢时用 0.03。
+    # 腰总行程约 7° 是 10 cm Z- 的几何需求，降 rate 只限峰值速度，不减少总行程。
+    compliance_waist_lift_rate: 0.04
+    compliance_waist_lift_limit_margin: 0.05
+    # ── 位置环伺服模型（servo guard）──
+    # K_eff = min(2π·bandwidth_hz·ratio, 0.5/(delay+滤波延迟))
+    #   ratio 当前 0.25（硬上限，>0.25 会被参数校验拒绝）
+    # 实测扫描（5 cm × 六轴 × 3 跑，A2 开）：
+    #   3.0 Hz → K_eff 4.71：X- 0.70、Y+ 0.72、Y- 0.67、Z- 0.78 mm
+    #   5.0 Hz → K_eff 7.85：X- 0.50、Y+ 0.52、Y- 0.45、Z- 0.67 mm（−28~33%）
+    #   6.5 Hz → 全面反弹（Y- 1.04 mm）：超出手臂真实带宽/延迟极限
+    # 结论：5.0 Hz 是这台机的上限，对应外环 1.25 Hz、相位裕度 ≈45°。
+    # A2 前馈生效后，末端跟踪的执行器是手臂（腰的偏差被前馈吃掉），
+    # 所以这个值应该按**手臂**定，而不是按最慢的腰。
+    compliance_servo_delay: 0.04          # [s] 传输+执行延迟（辨识值 ≈38 ms）
+    compliance_servo_bandwidth_hz: 5.0    # [Hz] 内环可用带宽；实测 5.0 最优、6.5 反弹
+    # 腰速指令平滑（插补）：联合 QP 解出的腰速先过一阶低通再下发，手臂按平滑后
+    # 的腰速补剩下的部分。腰和手臂并联在同一个末端自由度、带宽差一大截，不过滤
+    # 时起步 0.2~0.4 s 的差速滞后会在末端拉出 1~2 mm（实测 dz 与腰速 r=-0.92）。
+    # compliance_waist_alloc_tau 已删：默认 0.0 = 不过滤（原行为）。要试 0.2~0.4 s 时再加回。
+    # 腰部实测速度前馈（A2）：手臂目标减去腰已经造成的末端速度。实测（5 cm ×
+    # 六轴 × 3 次，同会话对照，qp_waist_lift_weight=1）：
+    #   X+ 1.13/0.53 → 0.86/0.30；X- 1.42/0.57 → 0.38/0.18（−72%）；
+    #   Y+ 0.81/0.38 → 0.72/0.28；Y- 0.90/0.27 → 0.63/0.26；
+    #   Z+/Z- 不变（正确：垂直运动时腰的贡献沿运动方向，不产生横向误差）。
+    # 依赖：控制器必须声明 velocity 状态接口；且速度接口是**电机侧 rad/s**，
+    # 必须 ÷161（实测等效 150~162）。标度错会让手臂被要求补偿 161 倍腰速 →
+    # 指令指数发散（实测 Fz 0.5→49 N）。护栏：vel_scale / ff_max / 量纲自检。
+    compliance_waist_ff_enable: true
+    compliance_waist_ff_vel_scale: 0.0062112   # 1/161：电机 rad/s → 关节 rad/s
+    compliance_waist_ff_tau: 0.03              # 实测腰速低通 [s]，压量化台阶
+    compliance_waist_ff_max: 0.03              # 前馈幅值硬上限 [m/s]
+    # qp_gated 门控：条件数 > cond_max、手臂关节余量 < gate_joint_margin [rad]、
+    # 或肩(joint2)→腕(joint6) 当前伸展比 > gate_reach_ratio 时 ENGAGE。
+    # 释放滞回：cond < 0.8·cond_max、限位余量 > 1.5·gate_joint_margin、伸展比 < 0.95·gate_reach_ratio。
+    compliance_waist_gate_joint_margin: 0.10
+    compliance_waist_gate_reach_ratio: 0.90
+    compliance_arm_max_reach: 0.602        # [m] 肩-腕最大距离，用于伸展比
+    compliance_waist_gain: 0.5             # [1/s] 方位残差 → 角速率；manual/follow_target/qp_gated 关闭时使用
+    compliance_waist_deadband: 0.005       # [rad]；manual/follow_target/qp_gated 关闭时使用
+    # engage 门槛：目标方位残差超过它才让 yaw 出手（20°）；release 门槛是它的一半（10°）。
+    compliance_waist_comfort: 0.35         # [rad] ≈20°
+    # 条件数门槛：σmax/σmin 超过它就把 comfort 减半，并作为 qp_gated 的 ENGAGE
+    # 条件之一。实测该臂 σmin≈0.10 时 cond≈10~12，肘伸直（q4≈−23°）时会到 60，
+    # 所以 12 是"开始不舒服"的合理分界。<=0 关闭该触发条件。
+    compliance_waist_cond_max: 12.0
+    compliance_waist_filter_tau: 0.2       # [s] 方位残差低通；仅 yaw 跟随使用

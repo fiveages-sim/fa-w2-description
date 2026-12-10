@@ -135,10 +135,16 @@ ocs2_wbc_controller:
       - head_joint1
       - head_joint2
 
+    # 指令：纯 CSP，只写 position（不申请 velocity/effort 命令接口，
+    # 否则 ControlMode 会判成 MIX）。
     command_interfaces:
       - position
     state_interfaces:
       - position
+      # velocity 只作**状态**读，不写：compliance_waist_ff_*（A2 腰部实测
+      # 速度前馈）靠它拿腰关节实测速度，缺了会静默失效（只打 5 s 节流 WARN）。
+      # 20 个关节在 xacro 里都无条件导出 velocity 状态接口，加上不会激活失败。
+      - velocity
 
     robot_name: fiveages_w2
     home_duration: 5.0
