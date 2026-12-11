@@ -453,6 +453,10 @@ homeJointReference
     ; 精定位默认关闭 HOME 回拉，减少与末端目标的竞争；仍保留运行时启用能力。
     activateDefault                 false
     mu                              1e-3
+    fadeDistanceOff                 0.02
+    fadeDistanceOn                  0.15
+    fadeAngleOffDeg                 2.0
+    fadeAngleOnDeg                  15.0
     excludeJointIndices
     {
         [0] 0                       ; body_joint1
