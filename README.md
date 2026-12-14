@@ -68,6 +68,62 @@ DH-3-7 使用 `type:=dh_3_7`，或分别设置 `left_type` / `right_type`。真�
 
 控制器配置：`config/ros2_control/common.yaml`（`ocs2_wbc_controller` 全身、`ocs2_arm_controller` 双臂、`body_joint_controller` / `head_joint_controller` 等）。
 
+### 柔顺控制参数：`config/ros2_control/compliance.yaml`
+
+`COMPLIANCE`（`fsm_command=5`）的参数单独放在 `compliance.yaml`，由
+[`robot_common_launch`](../../common/robot_common_launch/README.md) 在配置链里
+`common.yaml` 之后、主配置之前叠加，优先级 **`common` < `compliance` < 主配置**。
+
+**为什么不写进 `common.yaml`**：柔顺参数有 70 多个，而 `common.yaml` 是所有机型共用的。
+拆开后只有需要力控的机型放一份；其余机型没有这个文件，加载逻辑自动跳过，行为不变。
+
+文件按控制器分成两段（`ocs2_arm_controller:` / `ocs2_wbc_controller:`），分体段是全身段的
+子集且取值相同，只有腰部相关项是全身独有。**文件本身写满了调参注释**（每个参数的由来、
+实测数据、失效条件），是这套参数的第一手说明，动参数前建议先读对应注释。几条特别容易踩的：
+
+- `compliance_hybrid_pos_stiffness` 写的值不等于真正生效的增益，会被
+  `K_eff = min(K/(1+D), 2π·bw·ratio, 0.5/(delay+滤波延迟))` 砍到约 1/3；
+- `compliance_servo_max_lead_lin` 必须 ≥ 0.0012 才放行 1 cm/s 的接近速度，否则
+  `servoApproachVelocity` 会把速度重新压回 ~2.5 mm/s —— 改 `approach_vel` 看不到变化
+  就是这个原因；
+- 位控轴的 `compliance_hybrid_pos_damping` / `_pos_ki` / `_pos_ki_max` 在当前配置下失效
+  （D=0、ki=0），已删除。
+
+### 力传感器：`left_ft_broadcaster` / `right_ft_broadcaster`
+
+`common.yaml` 注册两个 `force_torque_sensor_broadcaster`，把 URDF 里 `left_ft_sensor` /
+`right_ft_sensor` 的 state interface 发布为 `WrenchStamped`（默认话题
+`/left_ft_broadcaster/wrench`、`/right_ft_broadcaster/wrench`）。
+
+- URDF 未声明传感器时（launch 没传 `left_ft` / `right_ft`）broadcaster 保持 inactive，
+  不影响其它控制器。
+- 真机侧在 `xacro/ros2_control/robot.xacro` 里由 `<xacro:marvin_ft_sensor_interfaces/>`
+  把传感器接口挂进 `M6_CCS_System`。
+- `frame_id` 用 `left_tcp` / `right_tcp` 而不是 `*_eef`：KWR75 装在腕部/TCP，`*_eef`
+  可能是夹爪尖端，力矩的力臂原点不对，会污染负载辨识的重力/质心估计。
+
+### `ocs2_wbc_controller` 需要读 `velocity` 状态
+
+`ocs2_wbc_controller` 的 `state_interfaces` 除 `position` 外还申请了 `velocity`。
+**它是只读状态，不是 command interface**：命令侧仍是纯 CSP（只写 `position`），否则
+`ControlMode` 会判成 `MIX`。
+
+加它的原因：`compliance_waist_ff_*`（腰部实测速度前馈）要读腰关节实测速度，缺了这个接口
+会**静默失效**（只打一条 5 秒节流的 WARN）。20 个关节在 xacro 里都无条件导出 velocity
+状态接口，所以加上不会导致激活失败。
+
+### RViz 面板
+
+`config/rviz/fullbody.rviz` / `splitbody.rviz` 里加入了：
+
+- `arms_rviz_control_plugin/ComplianceForcePanel` —— 力控参数、零力校准、轨迹规划页；
+- `MarkerArray` 显示 `/compliance_path_markers`，用于预览将要下发的路径。
+
+`config/ocs2/fixed_base.info` 的 `modeSequence` 必须写结构化条目
+`{ bodyMode, headMode }`；旧写法 `"[0] HM_..."` 会被
+`ocs2_wheel_humanoid::loadHumanoidModeSchedule()` 拒绝
+（`must be a structured entry with bodyMode and headMode`）。
+
 ## 5. 真机部署
 
 ```bash
