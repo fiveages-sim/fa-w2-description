@@ -1,6 +1,6 @@
 ; OCS2 Wheel Humanoid Configuration - FiveAges W2
 ; =================================================
-; 固定基座 EEF 精定位配置：提高位置/姿态跟踪权重，同时保留对角速度惩罚。
+; 固定基座 EEF 精定位配置，兼顾末端跟踪与关节速度平滑性。
 ; 与 fixed_base_tcp.info 区分：使用 left_eef/right_eef，默认关闭头部注视和 HOME 回拉。
 
 ;=============================================================================
@@ -181,7 +181,7 @@ ddp
 
 mpc
 {
-    timeHorizon                     1.0     ; [s] 保留精定位配置的预测时域
+    timeHorizon                     0.2     ; [s]
     solutionTimeWindow              0.2     ; [s]
     coldStart                       false
 
@@ -199,8 +199,8 @@ mpc
 
 rollout
 {
-    AbsTolODE                       1e-5
-    RelTolODE                       1e-3
+    AbsTolODE                       3e-7
+    RelTolODE                       3e-5
     timeStep                        1e-2
     integratorType                  ODE45
     maxNumStepsPerSecond            100000
@@ -232,33 +232,33 @@ headTrackingEE
 ; 此项惩罚输入相对参考输入的偏差；速度上下限另见 jointVelocityLimits。
 ;=============================================================================
 
+; 手臂速度代价的实际对角权重为 J1–J4 0.004，J5–J7 0.003（已计入 scaling）。
 inputCost
 {
     R
     {
         arm
         {
-            ; 配合更高的末端跟踪权重，抑制目标突变时的过大关节速度。
             scaling 5e-2
 
             (0,0)   5.0     ; body_joint1 速度惩罚
             (1,1)   5.0     ; body_joint2 速度惩罚
             (2,2)   3.0     ; body_joint3 速度惩罚
             (3,3)   2.0     ; body_joint4 速度惩罚
-            (4,4)   0.5     ; left_joint1 速度惩罚
-            (5,5)   0.5     ; left_joint2 速度惩罚
-            (6,6)   0.5     ; left_joint3 速度惩罚
-            (7,7)   0.5     ; left_joint4 速度惩罚
-            (8,8)   0.1     ; left_joint5 速度惩罚
-            (9,9)   0.1     ; left_joint6 速度惩罚
-            (10,10) 0.1     ; left_joint7 速度惩罚
-            (11,11) 0.5     ; right_joint1 速度惩罚
-            (12,12) 0.5     ; right_joint2 速度惩罚
-            (13,13) 0.5     ; right_joint3 速度惩罚
-            (14,14) 0.5     ; right_joint4 速度惩罚
-            (15,15) 0.1     ; right_joint5 速度惩罚
-            (16,16) 0.1     ; right_joint6 速度惩罚
-            (17,17) 0.1     ; right_joint7 速度惩罚
+            (4,4)    0.08    ; left_joint1 速度惩罚
+            (5,5)    0.08    ; left_joint2 速度惩罚
+            (6,6)    0.08    ; left_joint3 速度惩罚
+            (7,7)    0.08    ; left_joint4 速度惩罚
+            (8,8)    0.06    ; left_joint5 速度惩罚
+            (9,9)    0.06    ; left_joint6 速度惩罚
+            (10,10)  0.06    ; left_joint7 速度惩罚
+            (11,11)  0.08    ; right_joint1 速度惩罚
+            (12,12)  0.08    ; right_joint2 速度惩罚
+            (13,13)  0.08    ; right_joint3 速度惩罚
+            (14,14)  0.08    ; right_joint4 速度惩罚
+            (15,15)  0.06    ; right_joint5 速度惩罚
+            (16,16)  0.06    ; right_joint6 速度惩罚
+            (17,17)  0.06    ; right_joint7 速度惩罚
             (18,18) 0.1     ; head_joint1 速度惩罚
             (19,19) 0.1     ; head_joint2 速度惩罚
         }
@@ -267,20 +267,20 @@ inputCost
 
 ;=============================================================================
 ; End Effector Constraint
-; 位置/姿态过程权重高于 TCP 通用配置，减少与其他软代价折中产生的残余误差。
-; 终端权重进一步提高预测末端误差的优先级；它们不是到位判定阈值。
+; 精定位时提高位置和姿态的过程权重。
+; 终端采用较低权重，减少预测终点对当前关节速度的影响。
 ;=============================================================================
 
 endEffector
 {
-    muPosition                      100.0
-    muOrientation                   50.0
+    muPosition                      36.0
+    muOrientation                   12.0
 }
 
 finalEndEffector
 {
-    muPosition                      200.0
-    muOrientation                   100.0
+    muPosition                      4.0
+    muOrientation                   1.0
 }
 
 ;=============================================================================
@@ -477,7 +477,7 @@ armLock
 
 ;=============================================================================
 ; Joint Position Limits
-; 从规划 URDF 读取上下限，以 relaxed barrier 软惩罚实现，并非硬裁剪。
+; 从规划 URDF 读取上下限。双臂仅在接近限位时受罚，腰部和头部保留全范围惩罚。
 ;=============================================================================
 
 jointPositionLimits
@@ -485,17 +485,22 @@ jointPositionLimits
     activate                        true
     mu                              1e-3
     delta                           1e-3
+    penaltyType                     smoothThresholdBarrier
+    activationDistance              0.08    ; rad，手臂关节距上限或下限的激活距离
 }
 
 ;=============================================================================
 ; Joint Velocity Limits
 ; 输入布局：[waist(4) | left_arm(7) | right_arm(7) | head(2)]
-; 上下限为列向量 (i,0)，以 relaxed barrier 软惩罚实现，并非硬裁剪。
+; 手臂采用阈值惩罚，其他关节沿用全范围软惩罚。
 ; 本节速度限值独立读取，不会自动与 URDF velocity 取较小值。
 ;=============================================================================
 
 jointVelocityLimits
 {
+    penaltyType                     smoothThresholdBarrier
+    activationRatio                 0.8     ; 手臂关节速度超过各自软限速的 80% 时开始惩罚
+    armMu                           1.5e-4
     mu                              1e-2
     delta                           1e-3
 
@@ -507,20 +512,20 @@ jointVelocityLimits
             (1,0)  -0.5         ; body_joint2 [rad/s]
             (2,0)  -0.5         ; body_joint3 [rad/s]
             (3,0)  -0.5         ; body_joint4 [rad/s]
-            (4,0)  -1.57        ; left_joint1 [rad/s]
-            (5,0)  -1.57        ; left_joint2 [rad/s]
-            (6,0)  -1.57        ; left_joint3 [rad/s]
-            (7,0)  -1.57        ; left_joint4 [rad/s]
-            (8,0)  -1.57        ; left_joint5 [rad/s]
-            (9,0)  -1.57        ; left_joint6 [rad/s]
-            (10,0) -1.57        ; left_joint7 [rad/s]
-            (11,0) -1.57        ; right_joint1 [rad/s]
-            (12,0) -1.57        ; right_joint2 [rad/s]
-            (13,0) -1.57        ; right_joint3 [rad/s]
-            (14,0) -1.57        ; right_joint4 [rad/s]
-            (15,0) -1.57        ; right_joint5 [rad/s]
-            (16,0) -1.57        ; right_joint6 [rad/s]
-            (17,0) -1.57        ; right_joint7 [rad/s]
+            (4,0)    -1.57   ; left_joint1 [rad/s]
+            (5,0)    -1.57   ; left_joint2 [rad/s]
+            (6,0)    -1.57   ; left_joint3 [rad/s]
+            (7,0)    -1.57   ; left_joint4 [rad/s]
+            (8,0)    -1.57   ; left_joint5 [rad/s]
+            (9,0)    -1.57   ; left_joint6 [rad/s]
+            (10,0)   -1.57   ; left_joint7 [rad/s]
+            (11,0)   -1.57   ; right_joint1 [rad/s]
+            (12,0)   -1.57   ; right_joint2 [rad/s]
+            (13,0)   -1.57   ; right_joint3 [rad/s]
+            (14,0)   -1.57   ; right_joint4 [rad/s]
+            (15,0)   -1.57   ; right_joint5 [rad/s]
+            (16,0)   -1.57   ; right_joint6 [rad/s]
+            (17,0)   -1.57   ; right_joint7 [rad/s]
             (18,0) -1.5         ; head_joint1 [rad/s]
             (19,0) -1.5         ; head_joint2 [rad/s]
         }
@@ -534,20 +539,20 @@ jointVelocityLimits
             (1,0)  0.5          ; body_joint2 [rad/s]
             (2,0)  0.5          ; body_joint3 [rad/s]
             (3,0)  0.5          ; body_joint4 [rad/s]
-            (4,0)  1.57         ; left_joint1 [rad/s]
-            (5,0)  1.57         ; left_joint2 [rad/s]
-            (6,0)  1.57         ; left_joint3 [rad/s]
-            (7,0)  1.57         ; left_joint4 [rad/s]
-            (8,0)  1.57         ; left_joint5 [rad/s]
-            (9,0)  1.57         ; left_joint6 [rad/s]
-            (10,0) 1.57         ; left_joint7 [rad/s]
-            (11,0) 1.57         ; right_joint1 [rad/s]
-            (12,0) 1.57         ; right_joint2 [rad/s]
-            (13,0) 1.57         ; right_joint3 [rad/s]
-            (14,0) 1.57         ; right_joint4 [rad/s]
-            (15,0) 1.57         ; right_joint5 [rad/s]
-            (16,0) 1.57         ; right_joint6 [rad/s]
-            (17,0) 1.57         ; right_joint7 [rad/s]
+            (4,0)    1.57    ; left_joint1 [rad/s]
+            (5,0)    1.57    ; left_joint2 [rad/s]
+            (6,0)    1.57    ; left_joint3 [rad/s]
+            (7,0)    1.57    ; left_joint4 [rad/s]
+            (8,0)    1.57    ; left_joint5 [rad/s]
+            (9,0)    1.57    ; left_joint6 [rad/s]
+            (10,0)   1.57    ; left_joint7 [rad/s]
+            (11,0)   1.57    ; right_joint1 [rad/s]
+            (12,0)   1.57    ; right_joint2 [rad/s]
+            (13,0)   1.57    ; right_joint3 [rad/s]
+            (14,0)   1.57    ; right_joint4 [rad/s]
+            (15,0)   1.57    ; right_joint5 [rad/s]
+            (16,0)   1.57    ; right_joint6 [rad/s]
+            (17,0)   1.57    ; right_joint7 [rad/s]
             (18,0) 1.5          ; head_joint1 [rad/s]
             (19,0) 1.5          ; head_joint2 [rad/s]
         }
