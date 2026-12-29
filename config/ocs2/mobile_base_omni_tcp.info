@@ -130,15 +130,14 @@ initialModeSchedule
     {
     }
 
-    ; HM_DUAL_CUSTOM_LOCK: 底盘可动 + 双臂独立 + 自定义关节锁定
+    ; HM_DUAL_IDLE + HEAD_DISABLE: 腰部锁定 + 头部禁用 + 底盘锁定 + 双臂独立（安全默认）
     modeSequence
     {
         [0]
         {
-            bodyMode "HM_DUAL_CUSTOM_LOCK"
-            headMode "HEAD_GAZE"
+            bodyMode "HM_DUAL_IDLE"
+            headMode "HEAD_DISABLE"
         }
-        ; 使用 customJointLock.lockedJointIndices 锁定指定关节
     }
 }
 
