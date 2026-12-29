@@ -238,10 +238,12 @@ headTrackingEE
 ; 平面底盘目标跟踪软约束（BASE_TRACK 模式生效）：
 ; 15 mm / 1.43 deg 死区直接吸收 W2-019 实测 ±7.1 mm 静态定位抖动，
 ; 避免静止或在目标附近反复触发舵轮 START_ALIGN。
+; 权重与 inputCost.R.base=[0.035, 0.040, 0.080]、timeHorizon=0.2 s 及滞回门控(0.045 m/s)匹配：
+; 保证死区外等效增益约 2.0 s^-1（W2-019 0.35 s 滞后下过阻尼收敛且不触发反向极限环振荡）。
 baseTrackingEE
 {
-    muPosition                      8.0
-    muOrientation                   4.0
+    muPosition                      1.6
+    muOrientation                   0.9
     positionTolerance               0.015   ; [m]
     orientationTolerance            0.025   ; [rad] (~1.43 deg)
 }
