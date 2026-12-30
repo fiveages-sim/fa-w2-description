@@ -588,7 +588,7 @@ jointVelocityLimits
             {
                 (0,0)  -0.20    ; vx [m/s]
                 (1,0)  -0.15    ; vy [m/s]
-                (2,0)  -0.30    ; omega [rad/s]
+                (2,0)  -0.18    ; omega [rad/s]（抑制真机原地旋转 +70% 超调对双臂的切向甩动）
             }
         }
 
@@ -625,7 +625,7 @@ jointVelocityLimits
             {
                 (0,0)  0.20     ; vx [m/s]
                 (1,0)  0.15     ; vy [m/s]
-                (2,0)  0.30     ; omega [rad/s]
+                (2,0)  0.18     ; omega [rad/s]
             }
         }
 
