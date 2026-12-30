@@ -252,15 +252,16 @@ baseTrackingEE
 ; 基于 q_home 正运动学自动计算双手舒适中心相对 base_footprint 的标准偏置，
 ; 死区内（±35 mm / ±11.5 deg）代价严格为 0，不影响单臂小幅微调（+60 mm 时中点仅偏移 30 mm）；
 ; 超出死区（前后左右/转身任意方向）主动驱动底盘跟随双手中心，避免靠拉直手臂拽底盘；
-; stamped MoveL 轨迹自动前瞻 leadTime（0.50 s）提前触发舵轮对轮并抵消速度滞后。
+; 权重与 inputCost.R.base=[0.035, 0.040, 0.080] 及 W2-019 欠阻尼底盘谐振(ω_n≈6.6 rad/s)匹配，
+; 避免长距离巡航激发 1.1 s 加减速喘振，同时通过 leadTime=0.80 s 保持双手处于舒适肘角附近。
 baseMobileFollow
 {
     activate                        true
-    muPosition                      7.5
-    muOrientation                   3.5
+    muPosition                      0.9
+    muOrientation                   0.8
     positionDeadband                0.035   ; [m]
     orientationDeadband             0.20    ; [rad] (~11.5 deg)
-    leadTime                        0.55    ; [s]
+    leadTime                        1.00    ; [s]
     minBimanualSpan                 0.15    ; [m]
     followYaw                       true
 }
